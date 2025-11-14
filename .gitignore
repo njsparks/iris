@@ -1,0 +1,12 @@
+# Hazard mapping outputs (user-generated)
+hazard_maps*/
+visualizations/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Test outputs
+*_test/
