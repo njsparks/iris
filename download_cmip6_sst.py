@@ -182,10 +182,19 @@ def download_model_sst(model, scenario, period, output_dir,
         tos_clim = ds_period['tos'].groupby('time.month').mean('time')
 
         # Subset to tropical/subtropical (40S-40N) to reduce size
-        if 'lat' in tos_clim.coords:
+        # Handle both regular and curvilinear grids
+        if 'lat' in tos_clim.dims:
+            # Regular grid - can use sel()
             tos_clim = tos_clim.sel(lat=slice(-40, 40))
-        elif 'latitude' in tos_clim.coords:
+        elif 'latitude' in tos_clim.dims:
+            # Regular grid - can use sel()
             tos_clim = tos_clim.sel(latitude=slice(-40, 40))
+        elif 'latitude' in tos_clim.coords:
+            # Curvilinear grid - use where()
+            print(f"    Subsetting to tropics (40S-40N) using curvilinear coordinates...")
+            lat_vals = tos_clim.coords['latitude']
+            mask = (lat_vals >= -40) & (lat_vals <= 40)
+            tos_clim = tos_clim.where(mask, drop=True)
 
         # Convert to Celsius if in Kelvin
         if tos_clim.max() > 200:

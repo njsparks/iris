@@ -101,19 +101,71 @@ def scale_mpi(mpi_baseline, delta_sst, scaling_factor=0.045):
     mpi_future = mpi_baseline.copy(deep=True)
 
     # Need to interpolate delta_sst to MPI grid if needed
-    # Check if already on same grid
-    if hasattr(delta_sst, 'latitude') and hasattr(delta_sst, 'longitude'):
-        # Already on MPI grid
+    # Check if grids match
+    if 'latitude' in delta_sst.dims and 'longitude' in delta_sst.dims:
+        # Regular grid with lat/lon dimensions matching MPI
         delta_sst_regrid = delta_sst
-    elif hasattr(delta_sst, 'lat') and hasattr(delta_sst, 'lon'):
-        # Rename and interpolate
-        delta_sst_regrid = delta_sst.interp(
-            lat=mpi_baseline.latitude,
-            lon=mpi_baseline.longitude,
+    elif 'lat' in delta_sst.dims and 'lon' in delta_sst.dims:
+        # Regular grid but with lat/lon instead of latitude/longitude
+        # Interpolate to MPI grid and rename
+        print("  Regridding from lat/lon to MPI grid...")
+
+        # Interpolate using coordinate VALUES only
+        delta_sst_interp = delta_sst.interp(
+            lat=mpi_baseline.latitude.values,
+            lon=mpi_baseline.longitude.values,
             method='linear'
-        ).rename({'lat': 'latitude', 'lon': 'longitude'})
+        )
+
+        # Rename dimensions
+        delta_sst_regrid = delta_sst_interp.rename({'lat': 'latitude', 'lon': 'longitude'})
+    elif 'latitude' in delta_sst.coords and 'longitude' in delta_sst.coords:
+        # Curvilinear grid (CMIP6) - needs regridding
+        print("  Regridding from curvilinear to regular lat/lon...")
+        import numpy as np
+
+        # Create regular grid matching MPI
+        lat_regular = mpi_baseline.latitude.values
+        lon_regular = mpi_baseline.longitude.values
+
+        # Extract curvilinear coordinates and values
+        lat_curv = delta_sst.coords['latitude'].values
+        lon_curv = delta_sst.coords['longitude'].values
+
+        # Average over month dimension if present
+        if 'month' in delta_sst.dims:
+            values_to_grid = delta_sst.mean('month').values
+        else:
+            values_to_grid = delta_sst.values
+
+        # Flatten curvilinear data
+        lat_flat = lat_curv.flatten()
+        lon_flat = lon_curv.flatten()
+        val_flat = values_to_grid.flatten()
+
+        # Remove NaN values
+        valid = ~np.isnan(val_flat)
+        lat_flat = lat_flat[valid]
+        lon_flat = lon_flat[valid]
+        val_flat = val_flat[valid]
+
+        # Interpolate to regular grid using nearest neighbor
+        from scipy.interpolate import griddata
+        lon_grid, lat_grid = np.meshgrid(lon_regular, lat_regular)
+        values_regular = griddata(
+            (lon_flat, lat_flat), val_flat,
+            (lon_grid, lat_grid),
+            method='nearest'
+        )
+
+        # Create DataArray on regular grid
+        delta_sst_regrid = xr.DataArray(
+            values_regular,
+            coords={'latitude': lat_regular, 'longitude': lon_regular},
+            dims=['latitude', 'longitude']
+        )
     else:
-        # Simple DataArray without coords - already correct shape
+        # Simple DataArray - assume correct shape
         delta_sst_regrid = delta_sst
 
     # Broadcast to match MPI dimensions (month, lat, lon)
