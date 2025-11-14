@@ -12,6 +12,9 @@ htmlcov/
 dist/
 build/
 
-# Helper scripts for private repo setup
+# Helper scripts and integration files (local only)
 REFACTORING_SUMMARY.md
 copy_to_new_repo.sh
+iris_to_tchazards.py
+use_with_tchazards.R
+IRIS_TCHAZARDS_INTEGRATION.md
