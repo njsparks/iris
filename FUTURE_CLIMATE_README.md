@@ -9,16 +9,59 @@ IRIS uses **MPI (Maximum Potential Intensity)** as its primary climate input. To
 **Methodology:**
 - Based on Emanuel (1987) thermodynamic theory
 - MPI increases ~4.5% per 1°C SST warming (meta-analysis)
-- Ocean warming ≈ 0.8 × land warming in tropics
-- Uses NEX-GDDP temperature projections as proxy
+- Uses CMIP6 SST projections for spatially-explicit warming patterns
 
 **Reference:** Emanuel, K. A. (1987). The dependence of hurricane intensity on climate. *Nature*, 326(6112), 483-485.
 
 ---
 
-## Quick Start
+## Complete CMIP6 Ensemble Workflow (RECOMMENDED)
 
-### Option 1: Simple Uniform Warming (Easiest)
+The easiest way to create all scenarios with proper ensemble averaging:
+
+```bash
+# Run complete workflow (interactive)
+./run_cmip6_ensemble.sh
+```
+
+**This will:**
+1. Download CMIP6 SST data from AWS S3 (4-model ensemble)
+2. Create ensemble means for each scenario
+3. Generate MPI files for 2030, 2050, 2070 (SSP2-4.5 & SSP5-8.5)
+4. (Optional) Run IRIS for each scenario
+5. (Optional) Create hazard maps
+
+**Recommended models:**
+- ACCESS-ESM1-5 (Australia, Southern Hemisphere)
+- GFDL-ESM4 (NOAA, Atlantic focus)
+- MRI-ESM2-0 (Japan, Pacific focus)
+- CNRM-CM6-1 (France, global balance)
+
+---
+
+## Quick Start (Manual)
+
+### Option 1: CMIP6 SST (RECOMMENDED)
+
+Download CMIP6 data and create scenario:
+
+```bash
+# Step 1: Download CMIP6 SST data
+python download_cmip6_sst.py \
+    --recommended-ensemble \
+    --scenarios historical ssp245 ssp585 \
+    --create-ensemble
+
+# Step 2: Create 2050 SSP2-4.5 MPI
+python create_future_mpi.py \
+    --cmip6-baseline cmip6_sst_data/tos_ensemble-mean_historical_1980-2014.nc \
+    --cmip6-future cmip6_sst_data/tos_ensemble-mean_ssp245_2041-2060.nc \
+    --scenario-name 2050_ssp245
+```
+
+---
+
+### Option 2: Simple Uniform Warming (Quick Testing)
 
 Use global mean warming projections:
 
@@ -43,7 +86,7 @@ python create_future_mpi.py \
 
 ---
 
-### Option 2: Using NEX-GDDP Data (More Accurate)
+### Option 3: Using NEX-GDDP Data (Less Accurate)
 
 Extract temperature data from your NEX-GDDP pipeline:
 
@@ -88,11 +131,72 @@ python create_future_mpi.py \
 
 ---
 
-## Using NEX-GDDP from AWS
+## Using CMIP6 SST from AWS
+
+### Overview
+
+CMIP6 (Coupled Model Intercomparison Project Phase 6) provides the most scientifically rigorous climate projections, including direct sea surface temperature (SST) which is what IRIS MPI actually depends on.
+
+**Why CMIP6 is better than NEX-GDDP for this application:**
+- Direct SST measurements (not land temperature proxy)
+- Native ocean model output
+- Multi-model ensemble reduces uncertainty
+- Spatially-explicit warming patterns
+
+### CMIP6 Data on AWS
+
+CMIP6 data is available on AWS S3:
+- Catalog: https://cmip6-pds.s3.amazonaws.com/pangeo-cmip6.csv
+- Bucket: `s3://cmip6-pds/` (public, no credentials needed)
+- Format: Zarr stores for efficient cloud access
+- Variable: `tos` (sea surface temperature)
+
+### Download Script Usage
+
+```bash
+# List all available models
+python download_cmip6_sst.py --list-models
+
+# Show recommendations
+python download_cmip6_sst.py --show-recommendations
+
+# Download recommended 4-model ensemble
+python download_cmip6_sst.py \
+    --recommended-ensemble \
+    --scenarios historical ssp245 ssp585 \
+    --create-ensemble
+
+# Download specific models
+python download_cmip6_sst.py \
+    --models ACCESS-ESM1-5 GFDL-ESM4 \
+    --scenarios historical ssp245 \
+    --create-ensemble
+```
+
+### Recommended Models for Tropical Cyclones
+
+**Tier 1 - HighResMIP (25-50km resolution):**
+- CNRM-CM6-1-HR (French, high-res)
+- CMCC-CM2-HR4 (Italian, high-res)
+- HadGEM3-GC31-HM (UK Met Office)
+
+**Tier 2 - Standard Resolution (100-250km, still good):**
+- ACCESS-ESM1-5 (Australian, Southern Hemisphere)
+- GFDL-ESM4 (NOAA, Atlantic basin)
+- MRI-ESM2-0 (Japanese, Pacific basin)
+- CNRM-CM6-1 (French, global)
+
+**Default 4-model ensemble:**
+- ACCESS-ESM1-5 + GFDL-ESM4 + MRI-ESM2-0 + CNRM-CM6-1
+- Provides good global coverage and basin representation
+
+---
+
+## Using NEX-GDDP from AWS (Alternative)
 
 ### Download from Registry of Open Data
 
-NEX-GDDP-CMIP6 is available on AWS:
+NEX-GDDP-CMIP6 is available on AWS (land temperature only):
 - https://registry.opendata.aws/nex-gddp-cmip6/
 - Bucket: `s3://nex-gddp-cmip6/`
 

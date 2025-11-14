@@ -4,20 +4,35 @@ IRIS Future Climate MPI Generator
 Creates modified MPI files for future climate scenarios using simple scaling
 
 Methodology:
-- Uses NEX-GDDP near-surface air temperature (tas) as proxy
-- Ocean warming ≈ 0.8 × land warming (tropics)
 - MPI increases ~4.5% per 1°C SST warming (Emanuel 1987, Knutson & Tuleya 2004)
 
-Usage:
-    python create_future_mpi.py \
-        --nex-gddp-baseline baseline_tas.nc \
-        --nex-gddp-future future_tas.nc \
-        --scenario-name 2050_ssp245 \
-        --output-dir rundata/
+Three input modes:
+1. CMIP6 SST (tos): Direct ocean temperature from climate models (RECOMMENDED)
+2. NEX-GDDP tas: Land temperature proxy with ocean/land scaling
+3. Uniform warming: Simple global mean warming value
 
-Required NEX-GDDP format:
-    Dimensions: (time/month, lat, lon)
-    Variable: tas (near-surface air temperature, K or °C)
+Usage:
+    # CMIP6 SST (recommended):
+    python create_future_mpi.py \
+        --cmip6-baseline tos_ensemble-mean_historical_1980-2014.nc \
+        --cmip6-future tos_ensemble-mean_ssp245_2041-2060.nc \
+        --scenario-name 2050_ssp245
+
+    # NEX-GDDP land temperature:
+    python create_future_mpi.py \
+        --nex-gddp-baseline nex_tas_1980-2014.nc \
+        --nex-gddp-future nex_tas_2041-2060_ssp245.nc \
+        --scenario-name 2050_ssp245
+
+    # Simple uniform warming:
+    python create_future_mpi.py \
+        --warming 2.0 \
+        --scenario-name 2050_2degC
+
+Required data formats:
+    CMIP6: Variable 'tos' (sea surface temperature, K or °C)
+    NEX-GDDP: Variable 'tas' (air temperature, K or °C)
+    Dimensions: (time/month, lat/lon or latitude/longitude)
     Coverage: Tropical/subtropical regions (40°S-40°N)
 """
 
@@ -118,36 +133,46 @@ def scale_mpi(mpi_baseline, delta_sst, scaling_factor=0.045):
     return mpi_future
 
 
-def calculate_climatology(tas_data):
+def calculate_climatology(data, variable='tas'):
     """
-    Calculate monthly climatology from NEX-GDDP data
+    Calculate monthly climatology from climate data
 
     Parameters:
     -----------
-    tas_data : xarray.Dataset or DataArray
-        NEX-GDDP temperature data with time dimension
+    data : xarray.Dataset or DataArray
+        Climate data with time dimension
+    variable : str
+        Variable name ('tas' for NEX-GDDP, 'tos' for CMIP6)
 
     Returns:
     --------
-    tas_clim : xarray.DataArray
+    clim : xarray.DataArray
         Monthly climatology (12 months)
     """
-    # Get tas variable
-    if isinstance(tas_data, xr.Dataset):
-        tas = tas_data['tas']
+    # Get variable
+    if isinstance(data, xr.Dataset):
+        # Try to find the right variable
+        if variable in data.data_vars:
+            temp = data[variable]
+        elif 'tos' in data.data_vars:
+            temp = data['tos']
+        elif 'tas' in data.data_vars:
+            temp = data['tas']
+        else:
+            raise ValueError(f"Could not find temperature variable. Available: {list(data.data_vars)}")
     else:
-        tas = tas_data
+        temp = data
 
     # Group by month and calculate mean
-    if 'time' in tas.dims:
-        tas_clim = tas.groupby('time.month').mean('time')
-    elif 'month' in tas.dims:
+    if 'time' in temp.dims:
+        clim = temp.groupby('time.month').mean('time')
+    elif 'month' in temp.dims:
         # Already climatology
-        tas_clim = tas
+        clim = temp
     else:
         raise ValueError("Data must have 'time' or 'month' dimension")
 
-    return tas_clim
+    return clim
 
 
 def main():
@@ -156,13 +181,19 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  # Using NEX-GDDP data:
+  # Using CMIP6 SST (recommended):
+  python create_future_mpi.py \\
+      --cmip6-baseline tos_ensemble-mean_historical_1980-2014.nc \\
+      --cmip6-future tos_ensemble-mean_ssp245_2041-2060.nc \\
+      --scenario-name 2050_ssp245
+
+  # Using NEX-GDDP land temperature:
   python create_future_mpi.py \\
       --nex-gddp-baseline nex_tas_1980-2014.nc \\
       --nex-gddp-future nex_tas_2041-2060_ssp245.nc \\
       --scenario-name 2050_ssp245
 
-  # Using pre-calculated warming:
+  # Using simple uniform warming:
   python create_future_mpi.py \\
       --warming 2.0 \\
       --scenario-name 2050_2degC
@@ -171,11 +202,15 @@ Examples:
 
     # Input options
     input_group = parser.add_mutually_exclusive_group(required=True)
+    input_group.add_argument('--cmip6-baseline', type=str,
+                            help='CMIP6 baseline SST file (tos variable, NetCDF)')
     input_group.add_argument('--nex-gddp-baseline', type=str,
-                            help='NEX-GDDP baseline tas file (NetCDF)')
+                            help='NEX-GDDP baseline tas file (land temperature, NetCDF)')
     input_group.add_argument('--warming', type=float,
-                            help='Global mean warming (°C) - simple approach')
+                            help='Global mean warming (°C) - simple uniform approach')
 
+    parser.add_argument('--cmip6-future', type=str,
+                       help='CMIP6 future SST file (NetCDF, required with --cmip6-baseline)')
     parser.add_argument('--nex-gddp-future', type=str,
                        help='NEX-GDDP future tas file (NetCDF, required with --nex-gddp-baseline)')
 
@@ -197,6 +232,8 @@ Examples:
     args = parser.parse_args()
 
     # Validate inputs
+    if args.cmip6_baseline and not args.cmip6_future:
+        parser.error("--cmip6-future is required when using --cmip6-baseline")
     if args.nex_gddp_baseline and not args.nex_gddp_future:
         parser.error("--nex-gddp-future is required when using --nex-gddp-baseline")
 
@@ -223,6 +260,7 @@ Examples:
     if args.warming:
         # Simple uniform warming approach
         print(f"Using uniform warming: {args.warming}°C")
+        print()
 
         # Create uniform warming field matching MPI grid
         delta_sst = xr.DataArray(
@@ -232,19 +270,20 @@ Examples:
             dims=['latitude', 'longitude']
         )
 
-    else:
-        # Calculate from NEX-GDDP data
-        print("Loading NEX-GDDP data...")
-        print(f"  Baseline: {args.nex_gddp_baseline}")
-        print(f"  Future:   {args.nex_gddp_future}")
+    elif args.cmip6_baseline:
+        # Calculate from CMIP6 SST data (direct ocean temperature)
+        print("Using CMIP6 SST data (RECOMMENDED)")
+        print(f"  Baseline: {args.cmip6_baseline}")
+        print(f"  Future:   {args.cmip6_future}")
+        print()
 
-        baseline_data = xr.open_dataset(args.nex_gddp_baseline)
-        future_data = xr.open_dataset(args.nex_gddp_future)
+        baseline_data = xr.open_dataset(args.cmip6_baseline)
+        future_data = xr.open_dataset(args.cmip6_future)
 
         # Calculate climatologies
-        print("Calculating climatologies...")
-        baseline_clim = calculate_climatology(baseline_data)
-        future_clim = calculate_climatology(future_data)
+        print("Calculating SST climatologies...")
+        baseline_clim = calculate_climatology(baseline_data, variable='tos')
+        future_clim = calculate_climatology(future_data, variable='tos')
 
         # Convert to Celsius if in Kelvin
         if baseline_clim.max() > 200:  # Likely in Kelvin
@@ -252,8 +291,41 @@ Examples:
             baseline_clim = baseline_clim - 273.15
             future_clim = future_clim - 273.15
 
-        # Calculate warming
-        print("Calculating ocean warming...")
+        # Calculate SST change (direct, no ocean fraction needed)
+        print("Calculating SST warming...")
+        delta_sst = future_clim - baseline_clim
+
+        # Report statistics
+        print(f"  Mean SST warming: {float(delta_sst.mean()):.2f}°C")
+        print(f"  Max SST warming: {float(delta_sst.max()):.2f}°C")
+        print(f"  Min SST warming: {float(delta_sst.min()):.2f}°C")
+
+    else:
+        # Calculate from NEX-GDDP data (land temperature proxy)
+        print("Using NEX-GDDP land temperature (less accurate)")
+        print(f"  Baseline: {args.nex_gddp_baseline}")
+        print(f"  Future:   {args.nex_gddp_future}")
+        print()
+        print(f"  NOTE: Using land temperature × {args.ocean_fraction} as ocean proxy")
+        print(f"        Consider using CMIP6 SST for better accuracy")
+        print()
+
+        baseline_data = xr.open_dataset(args.nex_gddp_baseline)
+        future_data = xr.open_dataset(args.nex_gddp_future)
+
+        # Calculate climatologies
+        print("Calculating climatologies...")
+        baseline_clim = calculate_climatology(baseline_data, variable='tas')
+        future_clim = calculate_climatology(future_data, variable='tas')
+
+        # Convert to Celsius if in Kelvin
+        if baseline_clim.max() > 200:  # Likely in Kelvin
+            print("  Converting from Kelvin to Celsius")
+            baseline_clim = baseline_clim - 273.15
+            future_clim = future_clim - 273.15
+
+        # Calculate warming (with ocean fraction scaling)
+        print("Calculating ocean warming from land temperature...")
         delta_sst = calculate_warming(baseline_clim, future_clim, args.ocean_fraction)
 
         # Report statistics
@@ -285,11 +357,18 @@ Examples:
     mpi_future.attrs['baseline_file'] = args.iris_baseline_mpi
     mpi_future.attrs['scenario'] = args.scenario_name
     mpi_future.attrs['scaling_method'] = f'{args.scaling_factor*100}% per degree'
-    mpi_future.attrs['ocean_fraction'] = args.ocean_fraction
 
     if args.warming:
+        mpi_future.attrs['input_type'] = 'uniform_warming'
         mpi_future.attrs['warming'] = f'{args.warming}°C uniform'
+    elif args.cmip6_baseline:
+        mpi_future.attrs['input_type'] = 'cmip6_sst'
+        mpi_future.attrs['cmip6_baseline'] = args.cmip6_baseline
+        mpi_future.attrs['cmip6_future'] = args.cmip6_future
+        mpi_future.attrs['mean_sst_warming'] = f'{float(delta_sst.mean()):.2f}°C'
     else:
+        mpi_future.attrs['input_type'] = 'nex_gddp_tas'
+        mpi_future.attrs['ocean_fraction'] = args.ocean_fraction
         mpi_future.attrs['nex_gddp_baseline'] = args.nex_gddp_baseline
         mpi_future.attrs['nex_gddp_future'] = args.nex_gddp_future
         mpi_future.attrs['mean_warming'] = f'{float(delta_sst.mean()):.2f}°C'
