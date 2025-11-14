@@ -11,3 +11,7 @@ __pycache__/
 htmlcov/
 dist/
 build/
+
+# Helper scripts for private repo setup
+REFACTORING_SUMMARY.md
+copy_to_new_repo.sh
