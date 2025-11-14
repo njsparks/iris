@@ -1,18 +1,35 @@
-# %% run multiple instances of IRIS in parallel.
+"""
+IRIS Runner - Parallel execution script for IRIS storm model
+
+Runs multiple instances of IRIS in parallel using multiprocessing to generate
+synthetic tropical cyclone datasets.
+"""
+# %%
+import os
+from multiprocessing import Pool
 import iris
 import iris_input
 import write_text_output
-import datetime, os
-from multiprocessing import Pool
 
-# resDir: output directory
-# inputs: model input parameter dictionary from iris_input.py
-# nEns: number of ensembles to generate
-# nYperEns: number of synthetic years per ensemble member
-# basins: list of basins to generate
+def run_iris_par(resDir, inputs, nEns, nYperEns, basins, nCores=16):
+    """
+    Run IRIS in parallel for multiple basins and ensembles.
 
-nCores = 16  # max number of cores to use in multiprocessing
-def run_iris_par(resDir, inputs, nEns, nYperEns,basins):
+    Parameters
+    ----------
+    resDir : str
+        Output directory
+    inputs : dict
+        Model input parameter dictionary from iris_input.py
+    nEns : int
+        Number of ensembles to generate
+    nYperEns : int
+        Number of synthetic years per ensemble member
+    basins : list
+        List of basin codes to generate
+    nCores : int
+        Max number of cores to use in multiprocessing (default: 16)
+    """
     irisArgs = []
     for basin in basins:
         print(basin)
@@ -28,17 +45,18 @@ def run_iris_par(resDir, inputs, nEns, nYperEns,basins):
             }
             irisArgs.append(args)
 
-    time_start = datetime.datetime.now()
+    import time
+    time_start = time.time()
     with Pool(nCores) as pool:
         _ = pool.map(iris.run_1arg, irisArgs)
-    time_finish = datetime.datetime.now()
+    time_finish = time.time()
+    runtime = time_finish - time_start
+    print(f"Runtime: {runtime:.2f} seconds ({runtime/60:.2f} minutes)")
 
-    print("Runtime: ", time_finish - time_start)
 
-
-# define run parameters
-basins = ["NA", "WP", "EP", "NI", "SI", "SP",] # basins to simulate
-rStr = "r01" # run version string
+# ============ Define Run Parameters ============
+basins = iris_input.BASINS  # Import basins from iris_input to avoid duplication
+rStr = "r01"  # run version string
 
 # fast test, 100y. ~2 mins on 16 cores.
 nEns = 10 # number of ensembles

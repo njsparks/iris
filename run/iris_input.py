@@ -1,7 +1,13 @@
+"""
+IRIS Input Parameters and Parent Tracks
+
+Defines model parameters for tropical cyclone intensity, decay, size, and pressure
+models, along with basin-specific storm count parameters and parent track data.
+"""
 # %%
 import numpy as np
 
-# define model parameters
+# ============ Model Parameters ============
 
 # count parameters by basin
 basin_counts_parms = {
@@ -59,21 +65,15 @@ pres_parms = {
     "xf": 12.467399,
 }
 
-# Parent tracks
+# Parent tracks from IBTrACS
 parent_tracks = np.load("../rundata/parent_tracks_IBTrACS.npy", allow_pickle=True).item()
 
-basins = [
-    "NA",
-    "WP",
-    "EP",
-    "NI",
-    "SI",
-    "SP",
-]
+# Basin codes: North Atlantic, West Pacific, East Pacific, North Indian, South Indian, South Pacific
+BASINS = ["NA", "WP", "EP", "NI", "SI", "SP"]
 
-# build IRIS inputs by basin
+# ============ Build IRIS Inputs by Basin ============
 inputs = {}
-for basin in basins:
+for basin in BASINS:
     inputDat = {
         "basin": basin,
         "tcs": parent_tracks[basin],

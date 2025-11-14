@@ -1,3 +1,9 @@
+"""
+IRIS - Imperial College Storm Model
+
+Stochastic tropical cyclone model for generating synthetic storm tracks.
+Implements track perturbation, intensity decay, and landfall modeling.
+"""
 # %%
 import numpy as np
 from scipy import stats
@@ -6,17 +12,65 @@ import xarray as xr
 import geopandas as gpd
 from shapely.geometry import LineString, Point
 
+# ============ Model Configuration Constants ============
+VMAX_MIN_TS = 17.5  # m/s, tropical storm threshold
+VMAX_MIN_KT = 33  # knots, minimum velocity
+EQUATOR_THRESHOLD = 5  # degrees latitude
+MPI_DECAY_THRESHOLD = 18  # m/s
+EXP_DECAY_FRAC = np.exp(-3 / 6)  # Exponential decay fraction
+SIG0 = 1.0  # Standard deviation of initial position perturbation (degrees)
+SIG_DELTA = 0.075  # Standard deviation of velocity perturbation (degrees per 3hr)
+NDAYS_EXTRAP = 10  # Number of days to extrapolate track
+NSTEPS_EXTRAP = NDAYS_EXTRAP * 8  # Number of timesteps (3-hourly)
+LOOKBACK_HOURS = 4  # Number of timesteps for mean translation
+INIT_PERT_ATTEMPTS_MAX = 10  # Max attempts to find non-land initial position
+
+# ============ Utility Functions ============
+def normalize_coordinates(lon, lat):
+    """
+    Wrap longitude to [-180, 180] and latitude to [-90, 90].
+
+    Parameters
+    ----------
+    lon : float or array
+        Longitude value(s)
+    lat : float or array
+        Latitude value(s)
+
+    Returns
+    -------
+    tuple : (lon, lat) normalized coordinates
+    """
+    lon = (lon + 180) % 360 - 180
+    lat = (lat + 90) % 180 - 90
+    return lon, lat
+
 # single argument wrapper for run. Useful for multiprocessing pool.map
 def run_1arg(arg):
+    """Wrapper for multiprocessing pool.map compatibility."""
     print(arg["result"])
     out = run(arg["inputDat"], arg["result"], arg["seed"], arg['nY'])
     return out
 
 def run(inputDict, results_path, seed, nY):
-    # inputDict: parent tracks and parameters.
-    # results_path: path where simulated tracks are saved.
-    # seed: seed for RNG, for reproducibility.
-    # nYears: Number of years to simulate.
+    """
+    Run IRIS stochastic cyclone model.
+
+    Parameters
+    ----------
+    inputDict : dict
+        Parent tracks and model parameters
+    results_path : str
+        Path where simulated tracks are saved
+    seed : int
+        Random seed for reproducibility
+    nY : int
+        Number of years to simulate
+
+    Returns
+    -------
+    dict : Output data with keys 'tcs' (tracks) and 'seed'
+    """
 
     # seed RNG
     np.random.seed(seed)
@@ -26,7 +80,7 @@ def run(inputDict, results_path, seed, nY):
     for tcy in inputDict["tcs"]:
         for tc in tcy:
             tc["n"] = i
-            i=+1
+            i+=1
 
     # run for nY years
     tcs_out_years = []
@@ -79,33 +133,24 @@ def gen_perturbed_tc(tc, kappa_parms, kappa_land_parms, lmimpi_parms, size_parms
     
     # LMI Model
     mpi = get_mpi(month, lon[0], lat[0])["vmax"]
-    mpi = max(33, mpi)
+    mpi = max(VMAX_MIN_KT, mpi)
 
     # catch LMI below minVmax and set to minVmax
-    minVmax = 33
     lmimpi = gen_lmimpi_uniform_noPred(lmimpi_parms)
     vmax0sim = mpi * lmimpi
-    vmax0sim=max(minVmax,vmax0sim)
+    vmax0sim = max(VMAX_MIN_KT, vmax0sim)
         
     ####################### post LMI model#######################
 
     nt = lon.size  # number of timesteps
 
-    # used when TC is equatorward of 5 degs or moves to low MPI region
-    expDecayFrac = np.exp(-3 / 6)
-
     # algebraic decay constant kappa (from S. Wang 2022 eq.4, inverse length units)
     kappa_alg = gen_kappa(kappa_parms, vmax0sim)
-    # kappa_log = gen_kappa(kappa_parms_log,vmax0sim)
-    # kappa_alg = 0
     kappa_alg_land = None
     waterfraction = None
     landfalls = []
     nLandfall = 0
     mpiDecay = False
-
-    # vmax cutoff thresh = 17.5 m/s, decay model not valid below TS
-    vmax_min = 17.5
 
     # init time series
     vmax = [vmax0sim] # begin decay at LMI model value
@@ -116,20 +161,19 @@ def gen_perturbed_tc(tc, kappa_parms, kappa_land_parms, lmimpi_parms, size_parms
 
     for i in range(nt - 1):
         mpis.append(get_mpi(month, lon[i], lat[i])["vmax"])
-        # isLand.append(isPointLand(lon[i], lat[i]))
         isLand.append(point_landfall({'lon':[lon[i]],'lat':[lat[i]]}))
-        
+
         # trigger fast mpi decay once mpi falls below threshold
-        if (mpis[i] < 18) & np.isfinite(mpis[i]):
+        if (mpis[i] < MPI_DECAY_THRESHOLD) & np.isfinite(mpis[i]):
             mpiDecay = True
 
         # perform fast decay in equatorial region or when low mpi is triggered
-        if (np.abs(lat[i]) < 5) or mpiDecay:
-            vmax.append(vmax[i] * expDecayFrac)
+        if (np.abs(lat[i]) < EQUATOR_THRESHOLD) or mpiDecay:
+            vmax.append(vmax[i] * EXP_DECAY_FRAC)
 
         elif isLand[i]:
             # land decay (needs kappa_alg_land)
-            if kappa_alg_land == None:  # first land timestep, new landfall
+            if kappa_alg_land is None:  # first land timestep, new landfall
                 nLandfall = nLandfall + 1
                 waterfraction = get_water_fraction_3deg(lon[i], lat[i])
                 kappa_alg_land = gen_kappa(kappa_land_parms, waterfraction)
@@ -163,15 +207,15 @@ def gen_perturbed_tc(tc, kappa_parms, kappa_land_parms, lmimpi_parms, size_parms
             vmax.append(vnew)
 
         # continue decay until either end of track is reached or vmax fall below thresh
-        if vmax[-1] < vmax_min:
+        if vmax[-1] < VMAX_MIN_TS:
             break
 
     vmax = np.array(vmax)
     isLand = np.array(isLand)
     mpis = np.array(mpis)
 
-    # ensure min(vmax) > vmax_min
-    vx = np.where(vmax > vmax_min)[0][-1] + 1
+    # ensure min(vmax) > VMAX_MIN_TS
+    vx = np.where(vmax > VMAX_MIN_TS)[0][-1] + 1
     lon = lon[:vx]
     lat = lat[:vx]
     vmax = vmax[:vx]
@@ -221,22 +265,22 @@ data_dir = "../rundata/"
 # Steering wind climatology lookup
 uv500_mean = xr.load_dataset(data_dir + "era5_uv500_mm_clim_mean_1deg.nc")
 def get_uv500clim(lon, lat, month):
-    # return clim uv in units of deg per 3 hr
+    """Return climatological steering wind in units of deg per 3 hr."""
     lon = lon % 360
-    lat = (lat + 90) % 180 - 90
+    lon, lat = normalize_coordinates(lon, lat)
     uv500n = uv500_mean.sel(month=month, longitude=lon,
                             latitude=lat, method="nearest")
     u = np.array(uv500n.u.values)
     v = np.array(uv500n.v.values)
-    udegp3h = u / (111000 * np.cos(np.array(lat) * 3.314 / 180)) * 3600 * 3
+    udegp3h = u / (111000 * np.cos(np.array(lat) * np.pi / 180)) * 3600 * 3
     vdegp3h = v / 110000 * 3600 * 3
     return udegp3h, vdegp3h
 
 # lookup water fraction in 3 degree radius
 waterfrac_dat3 = xr.load_dataset(data_dir + "waterfraction_rad3deg_res1deg.nc")
 def get_water_fraction_3deg(lon, lat):
-    lon = (lon + 180) % 360 - 180
-    lat = (lat + 90) % 180 - 90
+    """Lookup water fraction within 3 degree radius."""
+    lon, lat = normalize_coordinates(lon, lat)
     wf = waterfrac_dat3.interp(
         longitude=lon,
         latitude=lat,
@@ -298,15 +342,16 @@ def gen_lmimpi_uniform_noPred(qf):
 
 # Pressure model
 def gen_Pmin(Vmax, R18, lat, lon, month, pres_parms):
+    """Generate minimum pressure from statistical model."""
     Vmax = np.array(Vmax)
     R18 = np.array(R18)
     lat = np.array(lat)
     lon = np.array(lon)
 
     lon = lon % 360
-    lat = (lat + 90) % 180 - 90
+    lon, lat = normalize_coordinates(lon, lat)
 
-    f = np.abs(np.sin(lat * (3.142 / 180)))
+    f = np.abs(np.sin(lat * np.pi / 180))
 
     Pdef = (
         pres_parms["xconst"]
@@ -323,58 +368,70 @@ def gen_Pmin(Vmax, R18, lat, lon, month, pres_parms):
 
 
 # Track model
-def trackModel(lon, lat, month, lon_pre, lat_pre,back=False):
-    # track pert parameters
-    sig0 = 1.0  # std of inital position perturbation
-    sigDelta = 0.075  # std of deg per 3 hr perturbation
+def trackModel(lon, lat, month, lon_pre, lat_pre, back=False):
+    """
+    Stochastic track perturbation model.
 
-    nExtrap = 10 * 8  # number of timesteps to extrapolate track (10 days)
+    Parameters
+    ----------
+    lon, lat : array
+        Post-LMI track coordinates
+    month : int
+        Month of year (1-12)
+    lon_pre, lat_pre : array
+        Pre-LMI track coordinates
+    back : bool
+        Whether to run backwards (default False)
+
+    Returns
+    -------
+    lon, lat : Perturbed track coordinates
+    """
 
     # Track
     dlon = lon - lon[0]
     dlat = lat - lat[0]
 
     # starting perturbation
-    initPertAttempts=0
-    initPertAttemptsMax=10
-    while initPertAttempts<initPertAttemptsMax:
+    initPertAttempts = 0
+    while initPertAttempts < INIT_PERT_ATTEMPTS_MAX:
 
-        lon0d = np.random.randn() * sig0
-        lat0d = np.random.randn() * sig0
+        lon0d = np.random.randn() * SIG0
+        lat0d = np.random.randn() * SIG0
 
         lon0 = lon[0] + lon0d
         lat0 = lat[0] + lat0d
 
         if not point_landfall({'lon':[lon0],'lat':[lat0]}):
             break
-        initPertAttempts+=1
+        initPertAttempts += 1
 
     # cumulative track perturbation
-    pertlon = np.cumsum(np.tile(np.random.randn(), lon.size)) * sigDelta
-    pertlat = np.cumsum(np.tile(np.random.randn(), lat.size)) * sigDelta
+    pertlon = np.cumsum(np.random.randn(lon.size)) * SIG_DELTA
+    pertlat = np.cumsum(np.random.randn(lat.size)) * SIG_DELTA
 
     lon = lon0 + dlon + pertlon
     lat = lat0 + dlat + pertlat
 
     # extend track (using last 12 hr mean translation)
-    # xtrap len, 4 (12 hrs) or len of series if shorter
+    # xtrap len, LOOKBACK_HOURS (12 hrs) or len of series if shorter
     # combine perturbed postLMI track with preLMI track for calculating extrapolation vector
     lon_cat = np.concatenate((lon_pre, lon))
     lat_cat = np.concatenate((lat_pre, lat))
-    xlen = min(4, len(lon_cat) - 1)
+    xlen = min(LOOKBACK_HOURS, len(lon_cat) - 1)
     dlon_ex = (lon_cat[-1] - lon_cat[-1 - xlen]) / xlen
     dlat_ex = (lat_cat[-1] - lat_cat[-1 - xlen]) / xlen
 
-    for _ in range(nExtrap): 
+    for _ in range(NSTEPS_EXTRAP):
         lon = np.append(lon, lon[-1] + dlon_ex)
         lat = np.append(lat, lat[-1] + dlat_ex)
 
-    lon, lat = relaxTrack2clim(lon, lat, month, nExtrap,back=back)
+    lon, lat = relaxTrack2clim(lon, lat, month, NSTEPS_EXTRAP, back=back)
 
     return lon, lat
 
-def relaxTrack2clim(lon, lat, month, n,back):
-    # relax post parent translation speed to monthly clim uv500 over final n tsteps
+def relaxTrack2clim(lon, lat, month, n, back):
+    """Relax post-parent translation speed to monthly clim uv500 over final n timesteps."""
     lonex = np.array(lon[-(n + 1):])  # extrapolated component
     latex = np.array(lat[-(n + 1):])
     dlonex = np.diff(lonex)[-1]
@@ -382,11 +439,11 @@ def relaxTrack2clim(lon, lat, month, n,back):
     lonb = lon[:-n]  # base component
     latb = lat[:-n]
 
-    # trigonometric transistion to clim winds by m timesteps
+    # trigonometric transition to clim winds by m timesteps
     m = 1.0 * n
     climWeight = np.concatenate(
         (
-            np.sin(3.1415 / 2 * (np.linspace(0, 1, int(np.floor(m))))),
+            np.sin(np.pi / 2 * (np.linspace(0, 1, int(np.floor(m))))),
             np.ones(int(n - np.ceil(m))),
         )
     )
@@ -395,15 +452,13 @@ def relaxTrack2clim(lon, lat, month, n,back):
         dlonc, dlatc = get_uv500clim(lonb[-1], latb[-1], month)
         # reverse for back trajectories
         if back:
-            dlonc=-dlonc
-            dlatc=-dlatc
+            dlonc = -dlonc
+            dlatc = -dlatc
         lonb = np.append(
-            lonb, lonb[-1] + dlonex *
-            (1 - climWeight[i]) + dlonc * climWeight[i]
+            lonb, lonb[-1] + dlonex * (1 - climWeight[i]) + dlonc * climWeight[i]
         )
         latb = np.append(
-            latb, latb[-1] + dlatex *
-            (1 - climWeight[i]) + dlatc * climWeight[i]
+            latb, latb[-1] + dlatex * (1 - climWeight[i]) + dlatc * climWeight[i]
         )
     return lonb, latb
 
@@ -482,32 +537,54 @@ def gen_size_along_track(vmax, sizefits):
     return rmw, r18, a25
 
 # load landmask - gshhs low-res modified approximate that used by IBTrACS
-landmask_shp=gpd.read_file('../rundata/gshhs_l_ibtracs')
+landmask_shp = gpd.read_file('../rundata/gshhs_l_ibtracs')
+
 def forward_landfall(tc):
-    tclines=[]
-    lon=np.array(tc['lon'])
-    lat=np.array(tc['lat'])
+    """
+    Detect landfall from forward track line segments.
 
-    lon = (lon + 180) % 360 - 180
-    lat = (lat + 90) % 180 - 90
+    Parameters
+    ----------
+    tc : dict
+        Track dictionary with 'lon' and 'lat' keys
 
-    n=len(lon)
-    # if n>1:
-    for i in range(n-1):
-        tclines.append(LineString([[lon[i], lat[i]], [lon[i+1], lat[i+1]]]))
-    tclines=np.array(tclines,dtype=object)
+    Returns
+    -------
+    array : Boolean array indicating landfall for each segment
+    """
+    tclines = []
+    lon = np.array(tc['lon'])
+    lat = np.array(tc['lat'])
+
+    lon, lat = normalize_coordinates(lon, lat)
+
+    n = len(lon)
+    for i in range(n - 1):
+        tclines.append(LineString([[lon[i], lat[i]], [lon[i + 1], lat[i + 1]]]))
+    tclines = np.array(tclines, dtype=object)
     lfs = [landmask_shp.intersects(tcline).any() for tcline in tclines]
-    lfs.append(landmask_shp.contains(Point(lon[-1],lat[-1])).any())
-    lfs=np.array(lfs)
+    lfs.append(landmask_shp.contains(Point(lon[-1], lat[-1])).any())
+    lfs = np.array(lfs)
     return lfs
 
 def point_landfall(tc):
-    tcpoints=[]
-    lon=np.array(tc['lon'])
-    lat=np.array(tc['lat'])
-    lon = (lon + 180) % 360 - 180
-    lat = (lat + 90) % 180 - 90
+    """
+    Detect landfall from track point locations.
+
+    Parameters
+    ----------
+    tc : dict
+        Track dictionary with 'lon' and 'lat' keys
+
+    Returns
+    -------
+    array : Boolean array indicating landfall for each point
+    """
+    tcpoints = []
+    lon = np.array(tc['lon'])
+    lat = np.array(tc['lat'])
+    lon, lat = normalize_coordinates(lon, lat)
     for i in range(len(lon)):
         tcpoints.append(Point([lon[i], lat[i]]))
-    lfs=np.array([landmask_shp.contains(tcpoint).any() for tcpoint in tcpoints])
+    lfs = np.array([landmask_shp.contains(tcpoint).any() for tcpoint in tcpoints])
     return lfs

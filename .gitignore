@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.DS_Store
+*.swp
+*.swo
+*~
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Helper scripts and integration files (local only)
+REFACTORING_SUMMARY.md
+copy_to_new_repo.sh
+iris_to_tchazards.py
+use_with_tchazards.R
+IRIS_TCHAZARDS_INTEGRATION.md
