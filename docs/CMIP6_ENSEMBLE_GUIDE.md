@@ -17,7 +17,7 @@ Converts the IRIS tropical cyclone model outputs into **climate change risk asse
 ### One-Command Solution
 
 ```bash
-./run_cmip6_ensemble.sh
+./workflows/run_cmip6_ensemble.sh
 ```
 
 This interactive script walks you through:
@@ -32,7 +32,7 @@ This interactive script walks you through:
 #### Step 1: Download CMIP6 SST Data
 
 ```bash
-python download_cmip6_sst.py \
+python tools/download_cmip6_sst.py \
     --recommended-ensemble \
     --scenarios historical ssp245 ssp585 \
     --historical-period 1980 2014 \
@@ -52,14 +52,14 @@ python download_cmip6_sst.py \
 
 ```bash
 # 2050 SSP2-4.5
-python create_future_mpi.py \
+python tools/create_future_mpi.py \
     --cmip6-baseline cmip6_sst_data/tos_ensemble-mean_historical_1980-2014.nc \
     --cmip6-future cmip6_sst_data/tos_ensemble-mean_ssp245_2041-2060.nc \
     --scenario-name 2050_ssp245 \
     --output-dir rundata/
 
 # 2070 SSP5-8.5
-python create_future_mpi.py \
+python tools/create_future_mpi.py \
     --cmip6-baseline cmip6_sst_data/tos_ensemble-mean_historical_1980-2014.nc \
     --cmip6-future cmip6_sst_data/tos_ensemble-mean_ssp585_2061-2080.nc \
     --scenario-name 2070_ssp585 \
@@ -113,7 +113,7 @@ mv ../out_txt/r01-*/* ../out_txt/2050_ssp245/
 #### Step 4: Create Hazard Maps
 
 ```bash
-python iris_hazard_mapping.py \
+python tools/iris_hazard_mapping.py \
     --input-dir out_txt/2050_ssp245/ \
     --output-dir hazard_maps/ \
     --scenario-name 2050_ssp245 \
@@ -293,7 +293,7 @@ Separate files for each return period:
 
 ```bash
 # Example: Australia
-python iris_hazard_mapping.py \
+python tools/iris_hazard_mapping.py \
     --input-dir out_txt/2050_ssp245/ \
     --output-dir hazard_maps/australia/ \
     --bounds 110 160 -45 -10 \
@@ -389,7 +389,7 @@ python iris_hazard_mapping.py \
 ```bash
 # Retry with exponential backoff (built-in)
 # Or download individual models:
-python download_cmip6_sst.py \
+python tools/download_cmip6_sst.py \
     --model ACCESS-ESM1-5 \
     --scenarios historical ssp245
 ```
@@ -453,7 +453,7 @@ Emanuel, K. A. (1987). The dependence of hurricane intensity on climate. *Nature
 
 ## Next Steps
 
-1. **Run the workflow:** Start with `./run_cmip6_ensemble.sh`
+1. **Run the workflow:** Start with `./workflows/run_cmip6_ensemble.sh`
 2. **Test on small region:** Use Brisbane example or your region
 3. **Compare scenarios:** Quantify climate change impacts
 4. **Integrate with risk models:** Use hazard maps in loss models

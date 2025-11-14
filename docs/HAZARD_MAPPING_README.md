@@ -34,14 +34,14 @@ pip install cartopy
 ./run_climate_scenarios.sh
 
 # Or run individual tools
-python iris_hazard_mapping.py \
+python tools/iris_hazard_mapping.py \
     --input-dir out_txt/r01-10e-10y/ \
     --output-dir hazard_maps/ \
     --resolution 0.05 \
     --return-periods 10 100 500 \
     --scenario-name baseline
 
-python iris_track_visualization.py \
+python tools/iris_track_visualization.py \
     --input-dir out_txt/r01-10e-10y/ \
     --output-dir visualizations/ \
     --scenario-name baseline
@@ -112,7 +112,7 @@ Creates maps and statistics of tropical cyclone tracks.
 1. Run IRIS with current SST/MPI parameters (already done)
 2. Process output:
    ```bash
-   python iris_hazard_mapping.py --scenario-name baseline \
+   python tools/iris_hazard_mapping.py --scenario-name baseline \
        --input-dir out_txt/r01-10e-10y/
    ```
 
@@ -136,7 +136,7 @@ Creates maps and statistics of tropical cyclone tracks.
 
 3. **Process future scenario:**
    ```bash
-   python iris_hazard_mapping.py --scenario-name 2050_rcp85 \
+   python tools/iris_hazard_mapping.py --scenario-name 2050_rcp85 \
        --input-dir out_txt/2050_rcp85/
    ```
 
@@ -220,7 +220,7 @@ ds.wind_100yr.plot()
 
 1. **Process by basin:**
    ```bash
-   python iris_hazard_mapping.py --basins NA --scenario-name baseline_NA
+   python tools/iris_hazard_mapping.py --basins NA --scenario-name baseline_NA
    ```
 
 2. **Use coarser resolution:**

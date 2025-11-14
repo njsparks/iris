@@ -56,7 +56,7 @@ if [ "$download_cmip6" == "y" ]; then
     fi
 
     # Download ensemble
-    python3 download_cmip6_sst.py \
+    python3 tools/download_cmip6_sst.py \
         --models "${MODELS[@]}" \
         --scenarios historical "${SCENARIOS[@]}" \
         --historical-period 1980 2014 \
@@ -115,7 +115,7 @@ if [ "$generate_mpi" == "y" ]; then
             fi
 
             echo "Creating $scenario_name..."
-            python3 create_future_mpi.py \
+            python3 tools/create_future_mpi.py \
                 --cmip6-baseline "$BASELINE_FILE" \
                 --cmip6-future "$future_file" \
                 --scenario-name "$scenario_name" \
@@ -251,7 +251,7 @@ if [ "$create_maps" == "y" ]; then
         scenario=$(basename $dir)
 
         echo "Creating hazard maps for: $scenario"
-        python3 iris_hazard_mapping.py \
+        python3 tools/iris_hazard_mapping.py \
             --input-dir "$dir" \
             --output-dir "hazard_maps" \
             --scenario-name "$scenario" \
@@ -305,7 +305,7 @@ echo "   print(f\"Mean change: {float(delta.mean()):.2f} m/s\")"
 echo "   '"
 echo ""
 echo "2. Create visualizations:"
-echo "   python3 iris_track_visualization.py \\"
+echo "   python3 tools/iris_track_visualization.py \\"
 echo "       --input-dir out_txt/2050_ssp245/ \\"
 echo "       --output-dir visualizations/"
 echo ""
@@ -314,7 +314,7 @@ echo "   # Already done! Check hazard_maps/*.tif"
 echo ""
 echo "4. Regional analysis:"
 echo "   # Use iris_hazard_mapping.py with --bounds option"
-echo "   python3 iris_hazard_mapping.py \\"
+echo "   python3 tools/iris_hazard_mapping.py \\"
 echo "       --input-dir out_txt/2050_ssp245/ \\"
 echo "       --bounds 130 170 -45 -10 \\"  # Australia"
 echo "       --scenario-name australia_2050_ssp245"
